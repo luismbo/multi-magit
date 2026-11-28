@@ -321,7 +321,7 @@ that the other multi-magit commands operate on.")
   (let ((result (funcall original-function program args)))
     (when multi-magit-record-process-setup
       (let ((section (cdr result)))
-        (cl-assert (magit-process-section-p section))
+        (cl-assert (magit-section-match 'process section))
         (push (cons section
                     (with-current-buffer (multi-magit-process-buffer)
                       (let ((inhibit-read-only t))
