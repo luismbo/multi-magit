@@ -31,6 +31,12 @@ jobs:
             --eval "(package-initialize)" \
             --eval "(setq byte-compile-error-on-warn t)" \
             -f batch-byte-compile multi-magit.el
+      - name: Test
+        run: |
+          emacs -Q --batch -L . \
+            --eval "(package-initialize)" \
+            -l test/multi-magit-tests.el \
+            -f ert-run-tests-batch-and-exit
       - name: package-lint
         run: |
           emacs -Q --batch \

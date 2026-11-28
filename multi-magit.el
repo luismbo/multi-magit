@@ -7,7 +7,7 @@
 ;; URL: https://github.com/luismbo/multi-magit
 ;; Package-Requires: ((emacs "25.1") (magit "3.3.0") (dash "2.11.0"))
 ;; Keywords: git tools vc magit
-;; Version: 1.0
+;; Version: 1.0.1
 
 ;; This file is not part of GNU Emacs.
 
@@ -63,7 +63,11 @@
 
 (define-derived-mode multi-magit-status-mode magit-status-mode "Multi-Magit"
   "Major mode for showing the `magit-status' of multiple repositories."
-  :group 'multi-magit)
+  :group 'multi-magit
+  (multi-magit--enable-status-refresh)
+  (add-hook 'kill-buffer-hook #'multi-magit--disable-status-refresh nil t)
+  (add-hook 'change-major-mode-hook
+            #'multi-magit--disable-status-refresh nil t))
 
 (easy-menu-define multi-magit-status-mode-menu multi-magit-status-mode-map
   "Multi-Magit menu."
@@ -314,9 +318,6 @@ that the other multi-magit commands operate on.")
                                        (oref section start)
                                        (oref section end)))))))))
 
-(advice-add 'magit-process-finish :after
-            #'multi-magit--after-magit-process-finish)
-
 (defun multi-magit--around-magit-process-setup (original-function program args)
   (let ((result (funcall original-function program args)))
     (when multi-magit-record-process-setup
@@ -338,11 +339,19 @@ that the other multi-magit commands operate on.")
               multi-magit-pending-process-sections)))
     result))
 
-(advice-add 'magit-process-setup
-            :around
-            #'multi-magit--around-magit-process-setup)
+(defun multi-magit--enable-process-advice ()
+  "Advise Magit's process functions for `multi-magit--call-with-process'.
+The advice copies the output of each git process that a multi-magit
+command starts to `multi-magit-process-buffer'.  It stays in place
+afterwards, since those processes finish asynchronously, and does
+nothing for processes that multi-magit commands didn't start."
+  (advice-add 'magit-process-setup
+              :around #'multi-magit--around-magit-process-setup)
+  (advice-add 'magit-process-finish
+              :after #'multi-magit--after-magit-process-finish))
 
 (defun multi-magit--call-with-process (fn)
+  (multi-magit--enable-process-advice)
   (let ((buffer (multi-magit-process-buffer)))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
@@ -779,10 +788,6 @@ repositories are displayed."
         (cons multi-magit-status-buffer buffers)
         buffers)))
 
-(advice-add 'magit-mode-get-buffers
-            :around
-            #'multi-magit--around-magit-mode-get-buffers)
-
 (defcustom multi-magit-refresh-status-buffer t
   "Whether the multi-magit-status buffer is refreshed after running git.
 
@@ -801,8 +806,6 @@ because `magit-mode-get-buffers' includes it.")
 (defun multi-magit--reset-status-refreshed ()
   (setq multi-magit--status-refreshed nil))
 
-(add-hook 'magit-pre-refresh-hook #'multi-magit--reset-status-refreshed)
-
 (defun multi-magit--maybe-refresh ()
   (--when-let (and magit-refresh-status-buffer
                    multi-magit-refresh-status-buffer
@@ -813,7 +816,23 @@ because `magit-mode-get-buffers' includes it.")
     (when (get-buffer-window it t)
       (multi-magit--refresh-status it))))
 
-(add-hook 'magit-post-refresh-hook #'multi-magit--maybe-refresh)
+(defun multi-magit--enable-status-refresh ()
+  "Make Magit refresh the `multi-magit-status' buffer.
+After git runs for side-effects on a selected repository, Magit then
+refreshes that buffer too.  `multi-magit-status-mode' calls this, and
+`multi-magit--disable-status-refresh' undoes it when the buffer is
+killed."
+  (advice-add 'magit-mode-get-buffers
+              :around #'multi-magit--around-magit-mode-get-buffers)
+  (add-hook 'magit-pre-refresh-hook #'multi-magit--reset-status-refreshed)
+  (add-hook 'magit-post-refresh-hook #'multi-magit--maybe-refresh))
+
+(defun multi-magit--disable-status-refresh ()
+  "Undo `multi-magit--enable-status-refresh'."
+  (advice-remove 'magit-mode-get-buffers
+                 #'multi-magit--around-magit-mode-get-buffers)
+  (remove-hook 'magit-pre-refresh-hook #'multi-magit--reset-status-refreshed)
+  (remove-hook 'magit-post-refresh-hook #'multi-magit--maybe-refresh))
 
 (defun multi-magit--set-current-repo ()
   "Set `default-directory' to the repository at point.
@@ -922,18 +941,15 @@ like to select some using `multi-magit-list-repositories'? ")
     (define-key map [C-return] 'multi-magit-repo-visit)
     (define-key map [remap magit-visit-thing] 'multi-magit-repo-visit)
     map)
-  "Keymap for `multi-magit-repo' sections.")
+  "Keymap for `multi-magit-repo-section' sections.")
 
 (defclass multi-magit-repo-section (magit-section)
   ((keymap :initform 'multi-magit-repo-section-map))
   "A section for a repository in `multi-magit-insert-repos-overview'.")
 
-(setf (alist-get 'multi-magit-repo magit--section-type-alist)
-      'multi-magit-repo-section)
-
 (defun multi-magit-repo-visit (repo &optional _other-window)
   "Visit REPO by calling `magit-status' on it."
-  (interactive (list (magit-section-value-if 'multi-magit-repo)
+  (interactive (list (magit-section-value-if 'multi-magit-repo-section)
                      current-prefix-arg))
   (when repo
     (magit-status-setup-buffer repo)))
@@ -955,7 +971,7 @@ like to select some using `multi-magit-list-repositories'? ")
       (cl-loop for repo in repos
                for repo-name in repo-names
                do (let ((default-directory repo))
-                    (magit-insert-section (multi-magit-repo repo t)
+                    (magit-insert-section (multi-magit-repo-section repo t)
                       (insert (propertize (format path-format repo-name)
                                           'font-lock-face 'magit-diff-file-heading))
                       (insert (format branch-format
@@ -976,19 +992,14 @@ like to select some using `multi-magit-list-repositories'? ")
   (insert "\n"))
 
 (defun multi-magit-unload-function ()
-  "Undo the global changes multi-magit makes, for `unload-feature'.
-Remove its advice on Magit functions, its Magit hooks and its
-section type."
+  "Remove multi-magit's advice on Magit functions, for `unload-feature'.
+`unload-feature' itself removes multi-magit's functions from hooks."
   (advice-remove 'magit-process-finish
                  #'multi-magit--after-magit-process-finish)
   (advice-remove 'magit-process-setup
                  #'multi-magit--around-magit-process-setup)
   (advice-remove 'magit-mode-get-buffers
                  #'multi-magit--around-magit-mode-get-buffers)
-  (remove-hook 'magit-pre-refresh-hook #'multi-magit--reset-status-refreshed)
-  (remove-hook 'magit-post-refresh-hook #'multi-magit--maybe-refresh)
-  (setq magit--section-type-alist
-        (assq-delete-all 'multi-magit-repo magit--section-type-alist))
   ;; Let `unload-feature' do the rest of the unloading.
   nil)
 
