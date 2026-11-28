@@ -134,6 +134,9 @@ These are the commits since the merge-base of HEAD and @{upstream}."
           (with-no-warnings
             (magit-insert-log "@{upstream}..")))))))
 
+;; Magit 4.3.0 added this option; see below.
+(defvar magit-status-show-untracked-files)
+
 (defun multi-magit--untracked-files-argument ()
   "The --untracked-files argument `magit-insert-untracked-files' would use.
 Its choice: the local value of `magit-status-show-untracked-files',

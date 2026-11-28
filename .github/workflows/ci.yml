@@ -45,6 +45,39 @@ jobs:
             --eval "(add-to-list 'package-archives '(\"melpa\" . \"https://melpa.org/packages/\") t)" \
             -f package-lint-batch-and-exit multi-magit.el
 
+  magit-3-3:
+    # The oldest Magit that Package-Requires allows.
+    name: Magit 3.3.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: purcell/setup-emacs@master
+        with:
+          version: '30.1'
+      - name: Check out Magit 3.3.0
+        run: git clone --depth 1 --branch v3.3.0 https://github.com/magit/magit.git ../magit
+      - name: Install Magit 3.3.0's dependencies
+        run: |
+          emacs -Q --batch \
+            --eval "(require 'package)" \
+            --eval "(add-to-list 'package-archives '(\"melpa\" . \"https://melpa.org/packages/\") t)" \
+            --eval "(package-initialize)" \
+            --eval "(package-refresh-contents)" \
+            --eval "(dolist (p '(dash transient with-editor)) (package-install p))"
+      - name: Byte-compile
+        run: |
+          emacs -Q --batch -L ../magit/lisp -L . \
+            --eval "(package-initialize)" \
+            --eval "(setq byte-compile-error-on-warn t)" \
+            -f batch-byte-compile multi-magit.el
+      - name: Test
+        run: |
+          emacs -Q --batch -L ../magit/lisp -L . \
+            --eval "(package-initialize)" \
+            --eval "(message \"Using %s\" (locate-library \"magit\"))" \
+            -l test/multi-magit-tests.el \
+            -f ert-run-tests-batch-and-exit
+
   melpazoid:
     runs-on: ubuntu-latest
     steps:
