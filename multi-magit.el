@@ -298,7 +298,8 @@ that the other multi-magit commands operate on.")
           (let ((repo-name (with-current-buffer process-buf
                              (multi-magit--repo-name default-directory))))
             (setq multi-magit-pending-process-sections
-                  (delq section multi-magit-pending-process-sections))
+                  (assq-delete-all section
+                                   multi-magit-pending-process-sections))
             (save-excursion
               (goto-char (oref target-section start))
               ;; 1+ at the end because we've inserted an extra
