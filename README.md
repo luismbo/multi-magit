@@ -1,5 +1,9 @@
 # multi-magit
 
+[![MELPA](https://melpa.org/packages/multi-magit-badge.svg)](https://melpa.org/#/multi-magit)
+[![MELPA Stable](https://stable.melpa.org/packages/multi-magit-badge.svg)](https://stable.melpa.org/#/multi-magit)
+[![CI](https://github.com/luismbo/multi-magit/actions/workflows/ci.yml/badge.svg)](https://github.com/luismbo/multi-magit/actions/workflows/ci.yml)
+
 A set of extensions to [Magit](https://magit.vc) for handling multiple
 repositories simultaneously. This documentation will only make sense
 if you're familiar with Magit.
