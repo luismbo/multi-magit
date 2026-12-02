@@ -714,11 +714,13 @@ repositories are displayed."
   "Face for the current branch in repository headings."
   :group 'multi-magit-faces)
 
-(defvar multi-magit-repo-header-section-map
+;;; Magit gives a section the keymap named after its type and puts it
+;;; on the heading line too, over any `keymap' property the heading had.
+(defvar magit-multi-magit-status-section-map
   (let ((map (make-sparse-keymap)))
-    (define-key map [return] 'magit-status)
+    (define-key map [remap magit-visit-thing] 'multi-magit-repo-visit)
     map)
-  "Keymap for repository headers.")
+  "Keymap for the repository sections of `multi-magit-status'.")
 
 (defun multi-magit--insert-repo-heading (repo-name)
   (let* ((box (face-attribute 'multi-magit-repo-heading :box nil t))
@@ -730,9 +732,7 @@ repositories are displayed."
          (branch (--if-let (magit-get-current-branch)
                      (propertize it 'font-lock-face 'multi-magit-branch-heading)
                    (propertize "(detached)" 'font-lock-face 'warning))))
-    (magit-insert-heading (propertize (concat repo " " branch)
-                                      'keymap
-                                      multi-magit-repo-header-section-map))))
+    (magit-insert-heading (concat repo " " branch))))
 
 (defvar multi-magit-status-buffer-name "*Multi-Magit Status*")
 
@@ -887,7 +887,8 @@ like to select some using `multi-magit-list-repositories'? ")
 
 (defun multi-magit-repo-visit (repo &optional _other-window)
   "Visit REPO by calling `magit-status' on it."
-  (interactive (list (magit-section-value-if 'multi-magit-repo)
+  (interactive (list (magit-section-value-if
+                      '(multi-magit-repo multi-magit-status))
                      current-prefix-arg))
   (when repo
     (magit-status-setup-buffer repo)))
