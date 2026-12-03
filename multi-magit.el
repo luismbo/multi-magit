@@ -758,11 +758,20 @@ repositories are displayed."
   "Face for the current branch in repository headings."
   :group 'multi-magit-faces)
 
-(defvar multi-magit-repo-header-section-map
+(define-obsolete-variable-alias 'multi-magit-repo-header-section-map
+  'multi-magit-status-section-map "1.0.2")
+
+(defvar multi-magit-status-section-map
   (let ((map (make-sparse-keymap)))
-    (define-key map [return] 'magit-status)
+    (define-key map [remap magit-visit-thing] 'multi-magit-repo-visit)
     map)
-  "Keymap for repository headers.")
+  "Keymap for `multi-magit-status-section' sections.")
+
+;; Magit puts a section's keymap on its heading line too, over any
+;; `keymap' property the heading had.
+(defclass multi-magit-status-section (magit-section)
+  ((keymap :initform 'multi-magit-status-section-map))
+  "A section for a repository in the `multi-magit-status' buffer.")
 
 (defun multi-magit--insert-repo-heading (repo-name)
   (let* ((box (face-attribute 'multi-magit-repo-heading :box nil t))
@@ -774,9 +783,7 @@ repositories are displayed."
          (branch (--if-let (magit-get-current-branch)
                      (propertize it 'font-lock-face 'multi-magit-branch-heading)
                    (propertize "(detached)" 'font-lock-face 'warning))))
-    (magit-insert-heading (propertize (concat repo " " branch)
-                                      'keymap
-                                      multi-magit-repo-header-section-map))))
+    (magit-insert-heading (concat repo " " branch))))
 
 (defvar multi-magit-status-buffer-name "*Multi-Magit Status*")
 
@@ -898,7 +905,7 @@ This is the refresh function of `multi-magit-status-mode', which
                     (when (looking-back "\n\n" (- (point) 2))
                       (delete-char -1))
                     (insert "\n"))
-                  (magit-insert-section (multi-magit-status repo)
+                  (magit-insert-section (multi-magit-status-section repo)
                     (multi-magit--insert-repo-heading repo-name)
                     (magit-run-section-hook 'multi-magit-status-sections-hook))))))
 
@@ -952,7 +959,8 @@ like to select some using `multi-magit-list-repositories'? ")
 
 (defun multi-magit-repo-visit (repo &optional _other-window)
   "Visit REPO by calling `magit-status' on it."
-  (interactive (list (magit-section-value-if 'multi-magit-repo-section)
+  (interactive (list (magit-section-value-if
+                      '(multi-magit-repo-section multi-magit-status-section))
                      current-prefix-arg))
   (when repo
     (magit-status-setup-buffer repo)))

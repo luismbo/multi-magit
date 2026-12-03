@@ -161,6 +161,28 @@ Named to run first, before other tests use multi-magit."
         (should (eq (lookup-key (get-text-property (point) 'keymap) "\C-j")
                     'multi-magit-repo-visit))))))
 
+(ert-deftest multi-magit-status-heading-visits-repo ()
+  "RET on a repository heading in the status buffer visits the repository."
+  (multi-magit-tests--with-repos (repo-a repo-b)
+    (multi-magit-status)
+    (with-current-buffer multi-magit-status-buffer-name
+      (dolist (repo (list repo-a repo-b))
+        (goto-char (point-min))
+        (let ((section nil))
+          (while (and (not section) (not (eobp)))
+            (let ((s (magit-current-section)))
+              (when (and (equal (oref s value) repo)
+                         (= (point) (oref s start)))
+                (setq section s)))
+            (unless section (forward-line 1)))
+          (should section)
+          (should (eq (key-binding (kbd "RET")) 'multi-magit-repo-visit))
+          (let ((status nil))
+            (cl-letf (((symbol-function 'magit-status-setup-buffer)
+                       (lambda (dir) (setq status dir))))
+              (call-interactively (key-binding (kbd "RET"))))
+            (should (equal status repo))))))))
+
 (ert-deftest multi-magit-zz-unload ()
   "`unload-feature' leaves no advice or hooks behind.
 Named to run last, since it unloads multi-magit."
