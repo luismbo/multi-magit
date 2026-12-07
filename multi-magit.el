@@ -7,7 +7,7 @@
 ;; URL: https://github.com/luismbo/multi-magit
 ;; Package-Requires: ((emacs "25.1") (magit "3.3.0") (dash "2.11.0"))
 ;; Keywords: git tools vc magit
-;; Version: 1.0.1
+;; Version: 1.0.2
 
 ;; This file is not part of GNU Emacs.
 
