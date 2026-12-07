@@ -97,5 +97,5 @@ jobs:
         env:
           LOCAL_REPO: ${{ github.workspace }}
           RECIPE: (multi-magit :fetcher github :repo "luismbo/multi-magit")
-          EXIST_OK: false
+          EXIST_OK: true
         run: echo $GITHUB_REF && make -C ~/melpazoid
