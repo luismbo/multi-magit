@@ -85,6 +85,9 @@
     ["Refresh" multi-magit-status t]))
 
 (defun multi-magit--find-current-section ()
+  "Return the section at point, or the nearest one above it.
+Lines without a section of their own, or with only the
+`multi-magit-toplevel' section, are skipped."
   (save-excursion
     (while (and (or (null (magit-current-section))
                     (eq 'multi-magit-toplevel
@@ -93,6 +96,10 @@
     (magit-current-section)))
 
 (defun multi-magit--current-repo (&optional section)
+  "Return the repository that SECTION belongs to.
+SECTION defaults to the section at or above point.  The repository
+is the value of SECTION's ancestor just below the top-level section.
+Return nil if SECTION is the top-level section."
   (setq section (or section (multi-magit--find-current-section)))
   (when section
     (let ((parent (oref section parent)))
@@ -240,9 +247,13 @@ These are the repositories that `multi-magit-status' displays and
 that the other multi-magit commands operate on.")
 
 (defun multi-magit--repo-name (repo)
+  "Return the name of REPO, the last component of its directory."
   (file-name-nondirectory (directory-file-name repo)))
 
 (defun multi-magit--all-repositories ()
+  "Return an alist mapping unique names to all known repositories.
+These are the repositories in `multi-magit-selected-repositories'
+and those that `magit-list-repos' finds."
   (magit-list-repos-uniquify
    (--map (cons (multi-magit--repo-name it) it)
           (cl-remove-duplicates (append multi-magit-selected-repositories
@@ -250,6 +261,7 @@ that the other multi-magit commands operate on.")
                                 :test #'string=))))
 
 (defun multi-magit--selected-repositories ()
+  "Return an alist mapping unique names to the selected repositories."
   (magit-list-repos-uniquify
    (--map (cons (multi-magit--repo-name it)
                 it)
@@ -288,11 +300,20 @@ that the other multi-magit commands operate on.")
 (defvar multi-magit-pending-process-sections nil)
 
 (defun multi-magit-process-buffer ()
+  "Return the buffer for the output of multi-magit commands.
+Create it if it doesn't exist."
   (get-buffer-create "*multi-magit-process*"))
 
 (defun multi-magit--after-magit-process-finish (arg &optional process-buf
                                                     _command-buf _default-dir
                                                     section)
+  "Copy the output of a finished git process to its multi-magit section.
+This is :after advice for `magit-process-finish', which receives
+either the process as ARG, or its exit status as ARG along with
+PROCESS-BUF and its process SECTION.  When
+`multi-magit--around-magit-process-setup' recorded SECTION, replace
+the placeholder it inserted in `multi-magit-process-buffer' with the
+repository's name, colored by the exit status, and the output."
   (unless (integerp arg)
     (setq process-buf (process-buffer arg))
     (setq section     (process-get arg 'section))
@@ -322,6 +343,13 @@ that the other multi-magit commands operate on.")
                                        (oref section end)))))))))
 
 (defun multi-magit--around-magit-process-setup (original-function program args)
+  "Record the process section set up by ORIGINAL-FUNCTION.
+This is :around advice for `magit-process-setup', called with PROGRAM
+and ARGS.  While `multi-magit-record-process-setup' is non-nil,
+insert a placeholder section for the process in
+`multi-magit-process-buffer' and push both sections onto
+`multi-magit-pending-process-sections', for
+`multi-magit--after-magit-process-finish' to fill in."
   (let ((result (funcall original-function program args)))
     (when multi-magit-record-process-setup
       (let ((section (cdr result)))
@@ -354,6 +382,10 @@ nothing for processes that multi-magit commands didn't start."
               :after #'multi-magit--after-magit-process-finish))
 
 (defun multi-magit--call-with-process (fn)
+  "Call FN, then show the output of its git processes.
+Clear `multi-magit-process-buffer', call FN while recording the
+processes it starts, and display that buffer.  The output of each
+process is copied there when it finishes."
   (multi-magit--enable-process-advice)
   (let ((buffer (multi-magit-process-buffer)))
     (with-current-buffer buffer
@@ -371,16 +403,20 @@ nothing for processes that multi-magit commands didn't start."
     (magit-display-buffer buffer)))
 
 (defmacro multi-magit--with-process (&rest body)
+  "Evaluate BODY, collecting its git output in `multi-magit-process-buffer'.
+See `multi-magit--call-with-process'."
   (declare (indent defun) (debug (body)))
   `(multi-magit--call-with-process (lambda () ,@body)))
 
 (defun multi-magit-list-common-branches ()
+  "Return the local branches that every selected repository has."
   (-reduce '-intersection
            (--map (let ((default-directory it))
                     (magit-list-refs "refs/heads/" "%(refname:short)"))
                   multi-magit-selected-repositories)))
 
 (defun multi-magit--read-branch (prompt)
+  "Read, with PROMPT, a branch that every selected repository has."
   (magit-completing-read prompt
                          (multi-magit-list-common-branches)
                          nil nil nil
@@ -407,6 +443,8 @@ nothing for processes that multi-magit commands didn't start."
         (call-interactively #'magit-branch-delete (list branch) t)))))
 
 (defun multi-magit--shell-command (command)
+  "Run shell COMMAND asynchronously in each selected repository.
+The output is collected in `multi-magit-process-buffer'."
   (multi-magit--with-process
     (dolist (repo multi-magit-selected-repositories)
       (let ((default-directory repo)
@@ -592,6 +630,9 @@ repositories are displayed."
     ["Refresh"  multi-magit-list-branches t]))
 
 (defun multi-magit--human-readable-time-since (seconds)
+  "Return how long ago SECONDS was, in a short form such as \"3d\".
+SECONDS is a time in seconds since the epoch.  Months and years are
+approximated as 30 and 365 days."
   (let* ((seconds (truncate (float-time (time-since (seconds-to-time seconds)))))
          (minutes (truncate seconds 60)))
     (if (zerop minutes)
@@ -616,6 +657,10 @@ repositories are displayed."
                           (format "%sy" years))))))))))))))
 
 (defun multi-magit--tabulated-list-printer (id cols)
+  "Print the branch list entry with ID and COLS.
+Like `tabulated-list-print-entry', but show the second column, a
+modification time, as the time since then.  This is the
+`tabulated-list-printer' of `multi-magit-branchlist-mode'."
   (let ((new-cols (vector (elt cols 0)
                           (multi-magit--human-readable-time-since (elt cols 1))
                           (elt cols 2))))
@@ -672,6 +717,10 @@ Also set `multi-magit-selected-repositories' to these repositories."
           (multi-magit-branch-delete branch))))))
 
 (defun multi-magit--repo-branches+mtime (repo-path)
+  "Return the local branches of the repository at REPO-PATH.
+Each element is a list of a branch's name and the modification time,
+in seconds since the epoch, of the file that holds its ref.  Return
+nil if REPO-PATH has no .git directory, as in a secondary worktree."
   ;; (magit-list-refs "refs/heads/" "%(refname:short)") would be the proper way
   ;; to do this, but it's comparatively very slow (at least on Windows),
   ;; particularly if we want to grab the modification time from the commit
@@ -774,6 +823,7 @@ repositories are displayed."
   "A section for a repository in the `multi-magit-status' buffer.")
 
 (defun multi-magit--insert-repo-heading (repo-name)
+  "Insert a section heading with REPO-NAME and its current branch."
   (let* ((box (face-attribute 'multi-magit-repo-heading :box nil t))
          ;; The spaces only keep the face's box off the name.
          (repo (propertize (if (memq box '(nil unspecified))
@@ -788,6 +838,10 @@ repositories are displayed."
 (defvar multi-magit-status-buffer-name "*Multi-Magit Status*")
 
 (defun multi-magit--around-magit-mode-get-buffers (original-function &rest args)
+  "Include the multi-magit status buffer in the result of ORIGINAL-FUNCTION.
+This is :around advice for `magit-mode-get-buffers', called with
+ARGS.  Include the buffer when the current repository is a selected
+one, so that `magit-refresh-all' refreshes it too."
   (let ((buffers (apply original-function args))
         (multi-magit-status-buffer (get-buffer multi-magit-status-buffer-name)))
     ;; `original-function' already returns the status buffer when its
@@ -814,9 +868,17 @@ already, the former when it is the current buffer and the latter
 because `magit-mode-get-buffers' includes it.")
 
 (defun multi-magit--reset-status-refreshed ()
+  "Note that the status buffer hasn't been refreshed yet.
+This runs in `magit-pre-refresh-hook'.  See
+`multi-magit--status-refreshed'."
   (setq multi-magit--status-refreshed nil))
 
 (defun multi-magit--maybe-refresh ()
+  "Refresh the multi-magit status buffer if Magit's refresh skipped it.
+This runs in `magit-post-refresh-hook'.  Refresh only when
+`magit-refresh-status-buffer' and `multi-magit-refresh-status-buffer'
+are non-nil, the current repository is a selected one and the buffer
+is shown in a window."
   (--when-let (and magit-refresh-status-buffer
                    multi-magit-refresh-status-buffer
                    (not multi-magit--status-refreshed)
@@ -882,6 +944,7 @@ ALIST maps repo names to repo paths."
     result))
 
 (defun multi-magit--selected-repo-names ()
+  "Return unique names for the selected repositories, in the same order."
   (let ((repo->name (multi-magit--uniquify-repo-names
                      (--map (cons (file-name-nondirectory (directory-file-name it)) it)
                             multi-magit-selected-repositories))))
